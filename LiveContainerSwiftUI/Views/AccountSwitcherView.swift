@@ -18,10 +18,10 @@ struct AccountSwitcherView: View {
     @State private var refreshTick = 0
 
     // Display name + deterministic keychain group id per account.
-    private static let accounts: [(name: String, keychainGroupId: Int, color: Color)] = [
-        ("吉伊", 101, .pink),
-        ("乌萨奇", 102, .yellow),
-        ("小八", 103, .blue),
+    private static let accounts: [(name: String, folderName: String, keychainGroupId: Int, color: Color)] = [
+        ("吉伊", "Muse-chiikawa", 101, .pink),
+        ("乌萨奇", "Muse-usagi", 102, .yellow),
+        ("小八", "Muse-hachiware", 103, .blue),
     ]
 
     private static let guestBundleId = "com.facebook.hatch"
@@ -98,7 +98,7 @@ struct AccountSwitcherView: View {
     }
 
     private func accountCard(model: LCAppModel,
-                             account: (name: String, keychainGroupId: Int, color: Color)) -> some View {
+                             account: (name: String, folderName: String, keychainGroupId: Int, color: Color)) -> some View {
         let container = model.uiContainers.first { $0.name == account.name }
         let isRunning = container.map { MultitaskManager.isUsing(container: $0.folderName) } ?? false
         let isLaunching = launchingName == account.name
@@ -195,9 +195,25 @@ struct AccountSwitcherView: View {
 
         var changed = false
         for account in accounts where !model.uiContainers.contains(where: { $0.name == account.name }) {
-            let folderName = UUID().uuidString
+            // Claim by deterministic folderName if the name was changed;
+            // rename only, never touch folder or keychain group.
+            if let existing = model.uiContainers.first(where: { $0.folderName == account.folderName }) {
+                existing.name = account.name
+                changed = true
+                continue
+            }
+            var folderName = account.folderName
+            var suffix = 2
+            while model.uiContainers.contains(where: { $0.folderName == folderName }) {
+                folderName = "\(account.folderName)-\(suffix)"
+                suffix += 1
+            }
             let container = LCContainer(folderName: folderName, name: account.name,
-                                        isShared: model.uiIsShared)
+                                        isShared: model.uiIsShared,
+                                        isolateAppGroup: true,
+                                        spoofIdentifierForVendor: true)
+            // Re-assign so didSet generates the spoofed vendor identifier.
+            container.spoofIdentifierForVendor = true
             model.uiContainers.append(container)
             let usedGroupIds = Set(model.uiContainers.map(\.keychainGroupId))
             var groupId = account.keychainGroupId
