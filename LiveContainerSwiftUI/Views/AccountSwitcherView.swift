@@ -2,13 +2,15 @@
 //  AccountSwitcherView.swift
 //  LiveContainerSwiftUI
 //
-//  Custom account switcher: three named containers for one guest app.
-//  Default launch is classic (full-screen guest, kill process to come
-//  back) because multitask windows get stopped on iOS 27.3 when the
-//  host backgrounds. A toggle can re-enable multitask windows.
+//  Custom account switcher: three named containers for one guest app,
+//  each in its own multitask window. Silent-audio keepalive (here in
+//  the host, and in LiveProcess for each guest) stops iOS 27.3 from
+//  reclaiming the guest when the host backgrounds. A toggle switches
+//  to classic full-screen launch as a fallback.
 //
 
 import SwiftUI
+import AVFoundation
 
 struct AccountSwitcherView: View {
     @EnvironmentObject var sharedModel: SharedModel
@@ -17,8 +19,9 @@ struct AccountSwitcherView: View {
     @State private var errorInfo = ""
     @State private var errorShow = false
     @State private var refreshTick = 0
-    // Off by default: multitask windows are stopped by iOS 27.3.
-    @AppStorage("accountSwitcherMultitask") private var useMultitask = false
+    // Classic launch is only a fallback; multitask is the default.
+    @AppStorage("accountSwitcherClassic") private var useClassic = false
+    private var useMultitask: Bool { !useClassic }
 
     // Display name + deterministic keychain group id per account.
     private static let accounts: [(name: String, folderName: String, keychainGroupId: Int, color: Color)] = [
@@ -52,6 +55,8 @@ struct AccountSwitcherView: View {
             Text(errorInfo)
         }
         .onAppear {
+            KeepAlive.shared.start()
+            Self.enableTerminatedRecoveryDefaults()
             if let model = guestModel {
                 Self.ensureContainers(model: model)
                 refreshTick += 1
@@ -89,7 +94,7 @@ struct AccountSwitcherView: View {
                 ForEach(Self.accounts, id: \.name) { account in
                     accountCard(model: model, account: account)
                 }
-                Toggle("多任务窗口模式", isOn: $useMultitask)
+                Toggle("经典启动（兜底，回来要大退）", isOn: $useClassic)
                     .padding()
                     .background(Color(.secondarySystemBackground))
                     .cornerRadius(16)
@@ -191,7 +196,7 @@ struct AccountSwitcherView: View {
         if model.uiClassicMode {
             model.uiClassicMode = false
         }
-        let wantMultitask = UserDefaults.standard.bool(forKey: "accountSwitcherMultitask")
+        let wantMultitask = !UserDefaults.standard.bool(forKey: "accountSwitcherClassic")
         let specified: MultitaskSpecified = wantMultitask ? .yes : .no
         if model.uiIsMultitaskModeSpecificed != specified {
             model.uiIsMultitaskModeSpecificed = specified
@@ -254,6 +259,66 @@ struct AccountSwitcherView: View {
         if model.appInfo.dataUUID == nil, let first = model.uiContainers.first {
             model.appInfo.dataUUID = first.folderName
             model.uiDefaultDataFolder = first.folderName
+        }
+    }
+}
+
+
+// MARK: - Silent audio keepalive (host)
+
+/// Plays a looping silent buffer so iOS treats this process as an
+/// active audio app and does not reclaim it (or, via the matching
+/// keepalive in LiveProcess, the multitask guests) in background.
+/// Requires the `audio` UIBackgroundMode, already declared.
+final class KeepAlive {
+    static let shared = KeepAlive()
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  type == AVAudioSession.InterruptionType.ended.rawValue else { return }
+            self?.restart()
+        }
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.restart() }
+        restart()
+    }
+
+    private func restart() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, options: [.mixWithOthers])
+        try? session.setActive(true)
+        if !engine.attachedNodes.contains(player) {
+            engine.attach(player)
+            let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+            engine.connect(player, to: engine.mainMixerNode, format: format)
+            let frames: AVAudioFrameCount = 44100
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
+            buffer.frameLength = frames // zero-filled = silence
+            player.scheduleBuffer(buffer, at: nil, options: .loops)
+        }
+        if !engine.isRunning { try? engine.start() }
+        if !player.isPlaying { player.play() }
+    }
+}
+
+extension AccountSwitcherView {
+    /// Default-on: skip the terminated screen and auto-restart the
+    /// guest, unless the user explicitly turned them off in settings.
+    static func enableTerminatedRecoveryDefaults() {
+        let defaults = LCUtils.appGroupUserDefault
+        for key in ["LCSkipTerminatedScreen", "LCRestartTerminatedApp"] {
+            if defaults.object(forKey: key) == nil {
+                defaults.set(true, forKey: key)
+            }
         }
     }
 }

@@ -7,6 +7,7 @@
 
 #import <dlfcn.h>
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <mach-o/dyld.h>
 #import "../LiveContainer/utils.h"
 #import "../LiveContainer/Tweaks/Tweaks.h"
@@ -35,6 +36,49 @@ static NSDictionary *retrievedAppInfo;
     CFRunLoopStop(CFRunLoopGetMain());
 }
 @end
+
+
+// Silent-audio keepalive: iOS reclaims LiveProcess guests in the
+// background despite the declared `audio` background mode, because
+// nothing actually plays. Loop a silent buffer (mixing with others)
+// so this process counts as an active audio app.
+static AVAudioEngine *lcKeepAliveEngine;
+static AVAudioPlayerNode *lcKeepAlivePlayer;
+static void LCKeepAliveRestart(void) {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    [session setCategory:AVAudioSessionCategoryPlayback
+             withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
+    [session setActive:YES error:nil];
+    if (!lcKeepAliveEngine) {
+        lcKeepAliveEngine = [AVAudioEngine new];
+        lcKeepAlivePlayer = [AVAudioPlayerNode new];
+        [lcKeepAliveEngine attachNode:lcKeepAlivePlayer];
+        AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:1];
+        [lcKeepAliveEngine connect:lcKeepAlivePlayer to:lcKeepAliveEngine.mainMixerNode format:format];
+        AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:44100];
+        buffer.frameLength = 44100; // zero-filled = silence
+        [lcKeepAlivePlayer scheduleBuffer:buffer atTime:nil options:AVAudioPlayerNodeBufferLoops completionHandler:nil];
+    }
+    if (!lcKeepAliveEngine.isRunning) [lcKeepAliveEngine startAndReturnError:nil];
+    if (!lcKeepAlivePlayer.isPlaying) [lcKeepAlivePlayer play];
+}
+static void LCKeepAliveStart(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionInterruptionNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+                if (type.unsignedIntegerValue == AVAudioSessionInterruptionTypeEnded) LCKeepAliveRestart();
+            }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionMediaServicesWereResetNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                lcKeepAliveEngine = nil;
+                lcKeepAlivePlayer = nil;
+                LCKeepAliveRestart();
+            }];
+        LCKeepAliveRestart();
+    });
+}
 
 extern int LiveContainerMain(int argc, char *argv[]);
 static char **_envp, **_apple = NULL;
@@ -100,6 +144,7 @@ int LiveProcessMain(int argc, char *argv[]) {
     }
 
     
+    LCKeepAliveStart();
     return LiveContainerMain(argc, argv);
 }
 
