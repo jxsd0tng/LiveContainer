@@ -24,7 +24,7 @@ struct LCTabLayout {
         tabs.sorted {
             if $0.id == "switcher" { return true }
             if $1.id == "switcher" { return false }
-            (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
+            return (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
         }
     }
 
