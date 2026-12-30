@@ -253,6 +253,32 @@ struct AccountSwitcherView: View {
         if changed {
             model.appInfo.containers = model.uiContainers
         }
+        // Repair pass: guarantee true keychain isolation.
+        // - Plist may be missing at the current containerURL (e.g. after
+        //   converting to Shared App the folder moves to the app group);
+        //   a missing plist makes the guest fall back to keychain group
+        //   0, shared by every container -> accounts bleed into each other.
+        // - Duplicate or invalid group ids get reassigned to the
+        //   account's deterministic id (or a free one).
+        var seenGroupIds = Set<Int>()
+        for account in accounts {
+            guard let container = model.uiContainers.first(where: { $0.name == account.name }) else { continue }
+            container.reloadInfoPlist()
+            var groupId = container.keychainGroupId
+            if groupId <= 0 || seenGroupIds.contains(groupId) {
+                groupId = account.keychainGroupId
+                if seenGroupIds.contains(groupId) {
+                    groupId = (1..<SharedModel.keychainAccessGroupCount)
+                        .first { !seenGroupIds.contains($0) } ?? account.keychainGroupId
+                }
+            }
+            seenGroupIds.insert(groupId)
+            container.isolateAppGroup = true
+            container.spoofIdentifierForVendor = true
+            container.makeLCContainerInfoPlist(appIdentifier: model.bundleIdentifier,
+                                               keychainGroupId: groupId)
+        }
+
         if model.uiSelectedContainer == nil {
             model.uiSelectedContainer = model.uiContainers.first
         }
