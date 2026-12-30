@@ -2,9 +2,10 @@
 //  AccountSwitcherView.swift
 //  LiveContainerSwiftUI
 //
-//  Custom account switcher: three named containers for one guest app,
-//  each launched in its own multitask window so switching accounts
-//  never requires killing the process.
+//  Custom account switcher: three named containers for one guest app.
+//  Default launch is classic (full-screen guest, kill process to come
+//  back) because multitask windows get stopped on iOS 27.3 when the
+//  host backgrounds. A toggle can re-enable multitask windows.
 //
 
 import SwiftUI
@@ -16,6 +17,8 @@ struct AccountSwitcherView: View {
     @State private var errorInfo = ""
     @State private var errorShow = false
     @State private var refreshTick = 0
+    // Off by default: multitask windows are stopped by iOS 27.3.
+    @AppStorage("accountSwitcherMultitask") private var useMultitask = false
 
     // Display name + deterministic keychain group id per account.
     private static let accounts: [(name: String, folderName: String, keychainGroupId: Int, color: Color)] = [
@@ -86,7 +89,13 @@ struct AccountSwitcherView: View {
                 ForEach(Self.accounts, id: \.name) { account in
                     accountCard(model: model, account: account)
                 }
-                Text("点哪个号就进哪个号，三个号可以同时开着。\n关掉窗口或最小化就回到这里，不用大退。\n若窗口显示「已被停止」，去应用页长按 Muse → 设置，\n把 Muse 转成 Shared App 再试。")
+                Toggle("多任务窗口模式", isOn: $useMultitask)
+                    .padding()
+                    .background(Color(.secondarySystemBackground))
+                    .cornerRadius(16)
+                Text(useMultitask
+                     ? "点哪个号就进哪个号，三个号可以同时开着。\n关掉窗口或最小化就回到这里，不用大退。"
+                     : "点哪个号就进哪个号。\n想换号就大退（上滑杀掉小新切号）再打开，\n回来还是这个切号页。")
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -146,10 +155,17 @@ struct AccountSwitcherView: View {
             errorShow = true
             return
         }
+        if !useMultitask {
+            // Classic launch: make the target container the selected and
+            // default one so the guest boots into this account.
+            model.uiSelectedContainer = container
+            model.appInfo.dataUUID = container.folderName
+            model.uiDefaultDataFolder = container.folderName
+        }
         launchingName = accountName
         Task {
             do {
-                try await model.runApp(multitask: true, containerFolderName: container.folderName)
+                try await model.runApp(multitask: useMultitask, containerFolderName: container.folderName)
             } catch {
                 errorInfo = error.localizedDescription
                 errorShow = true
@@ -169,13 +185,16 @@ struct AccountSwitcherView: View {
     /// - Missing containers are created with deterministic keychain
     ///   group ids (falling back to a free id on collision).
     static func ensureContainers(model: LCAppModel) {
-        // Muse must never be forced into classic mode, and launching it
-        // from the app list should also use a multitask window.
+        // Muse must never be forced into classic mode. Multitask
+        // windows follow the switcher toggle (off by default on
+        // iOS 27.3, where backgrounding stops the guest process).
         if model.uiClassicMode {
             model.uiClassicMode = false
         }
-        if model.uiIsMultitaskModeSpecificed != .yes {
-            model.uiIsMultitaskModeSpecificed = .yes
+        let wantMultitask = UserDefaults.standard.bool(forKey: "accountSwitcherMultitask")
+        let specified: MultitaskSpecified = wantMultitask ? .yes : .no
+        if model.uiIsMultitaskModeSpecificed != specified {
+            model.uiIsMultitaskModeSpecificed = specified
         }
 
         let accountNames = accounts.map(\.name)
