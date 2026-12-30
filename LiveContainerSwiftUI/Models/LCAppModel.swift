@@ -243,7 +243,7 @@ public class LCAppModel: NSObject, ObservableObject {
         }
         let currentDataFolder = containerFolderName ?? uiSelectedContainer?.folderName
         
-        let classicMode = appInfo.defaultClassicMode
+        let classicMode: UInt = bundleIdentifier == "com.facebook.hatch" ? 0 : appInfo.defaultClassicMode
         let multitask = classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false
         
         if MultitaskManager.isMultitasking() || multitask,

@@ -112,6 +112,8 @@ struct LCTabView: View {
     @ViewBuilder
     private func tabContent(_ tab: LCTab) -> some View {
         switch tab.id {
+        case "switcher":
+            AccountSwitcherView()
         case "apps":
             LCAppListView()
                 .ignoresSafeArea(.container)

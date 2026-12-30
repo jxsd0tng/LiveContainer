@@ -53,7 +53,7 @@ struct LCPath {
 }
 
 class SharedModel: ObservableObject {
-    @Published var selectedTab: String = "apps" {
+    @Published var selectedTab: String = "switcher" {
         didSet {
             guard selectedTab != oldValue else { return }
             NotificationCenter.default.post(name: .LCUITabSelectionDidChange, object: selectedTab)
@@ -110,7 +110,8 @@ class SharedModel: ObservableObject {
     }
     
     func updateMultiLCStatus() {
-        if LCUtils.appUrlScheme()?.lowercased() != "livecontainer" {
+        let scheme = LCUtils.appUrlScheme()?.lowercased()
+        if scheme != "livecontainer" && scheme != "xiaoxinswitch" {
             multiLCStatus = 2
         } else {
             multiLCStatus = 0

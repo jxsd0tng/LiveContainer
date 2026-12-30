@@ -14,7 +14,7 @@ struct LCTabLayout {
     private var order = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
     private var hidden = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
 
-    var startupTabID = UserDefaults.standard.string(forKey: startupKey) ?? "apps" {
+    var startupTabID = UserDefaults.standard.string(forKey: startupKey) ?? "switcher" {
         didSet {
             UserDefaults.standard.set(startupTabID, forKey: Self.startupKey)
         }
@@ -22,12 +22,14 @@ struct LCTabLayout {
 
     func sorted(_ tabs: [LCTab]) -> [LCTab] {
         tabs.sorted {
+            if $0.id == "switcher" { return true }
+            if $1.id == "switcher" { return false }
             (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
         }
     }
 
     func isVisible(_ id: String) -> Bool {
-        id == "settings" || !hidden.contains(id)
+        id == "settings" || id == "switcher" || !hidden.contains(id)
     }
 
     mutating func setVisible(_ visible: Bool, for id: String) {
@@ -54,6 +56,7 @@ extension SharedModel {
         var items = LCUITweakHelper.tabBarItems().map {
             LCTab(id: $0.tag, title: $0.tabBarText, systemImage: $0.tabBarSystemImage, addOnItem: $0)
         }
+        items.insert(LCTab(id: "switcher", title: "切号", systemImage: "person.3.sequence.fill"), at: 0)
         items.append(LCTab(id: "apps", title: "lc.tabView.apps".loc, systemImage: "square.stack.3d.up.fill"))
         if multiLCStatus == 0 {
             items.append(LCTab(id: "tweaks", title: "lc.tabView.tweaks".loc, systemImage: "wrench.and.screwdriver"))
@@ -71,7 +74,7 @@ extension SharedModel {
         if available.contains(tabLayout.startupTabID) {
             selectedTab = tabLayout.startupTabID
         } else {
-            selectedTab = available.contains("apps") ? "apps" : "settings"
+            selectedTab = available.contains("switcher") ? "switcher" : (available.contains("apps") ? "apps" : "settings")
         }
     }
 }
