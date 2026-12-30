@@ -245,6 +245,7 @@ public class LCAppModel: NSObject, ObservableObject {
         
         let classicMode: UInt = bundleIdentifier == "com.facebook.hatch" ? 0 : appInfo.defaultClassicMode
         let multitask = classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false
+        print("[AccountSwitcher] launch bundle=\(bundleIdentifier) classic=\(classicMode) multitask=\(multitask) container=\(currentDataFolder ?? "nil") shared=\(uiIsShared)")
         
         if MultitaskManager.isMultitasking() || multitask,
            let currentDataFolder {
@@ -381,7 +382,12 @@ public class LCAppModel: NSObject, ObservableObject {
                 }
             }
         } else if multitask, #available(iOS 16.0, *) {
-            try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
+            do {
+                try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
+            } catch {
+                print("[AccountSwitcher] launchMultitaskGuestApp failed: \(error)")
+                throw error
+            }
         } else {
             if #available(iOS 26.0, *), FileManager.default.fileExists(atPath: "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE") {
                 let fileContents = "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE".data(using: .utf8)

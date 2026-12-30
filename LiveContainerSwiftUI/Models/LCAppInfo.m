@@ -497,6 +497,10 @@
 }
 
 - (NSUInteger)defaultClassicMode {
+    // Account switcher shell: Muse must never be forced into classic mode.
+    if([self.bundleIdentifier isEqualToString:@"com.facebook.hatch"]) {
+        return 0;
+    }
     if(!self.classicMode) {
         return 0;
     }

@@ -86,7 +86,7 @@ struct AccountSwitcherView: View {
                 ForEach(Self.accounts, id: \.name) { account in
                     accountCard(model: model, account: account)
                 }
-                Text("点哪个号就进哪个号，三个号可以同时开着。\n关掉窗口或最小化就回到这里，不用大退。")
+                Text("点哪个号就进哪个号，三个号可以同时开着。\n关掉窗口或最小化就回到这里，不用大退。\n若窗口显示「已被停止」，去应用页长按 Muse → 设置，\n把 Muse 转成 Shared App 再试。")
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
